@@ -70,18 +70,29 @@ console.log(await page.evaluate(() =>
   - macOS: `~/Library/Preferences/NPKI`
   - `.pfx`/`.p12` 파일만 있는 경우: `인증서찾기` 탭으로 불러오기 가능. 사용자 동의 후 사용자가 직접 진행
 
-## 4. 비밀번호 입력
+## 4. 비밀번호 입력 (인라인 자동완성 제안으로만)
+
+**금지:** 인증서 암호 칸에 `passwordManager.fillItemField` 사용 금지. `locator.fill`/`type`으로 직접 입력하는 것도 금지. 홈택스에서 같은 방식으로 인증서 선택창이 `확인` 전에 닫히고 서명 요청이 나가지 않은 사례 있음(2회 연속)
+
+**사용 방법:** 인증서 암호 칸을 클릭해 Aside Vault 인라인 제안을 띄우고, 제안 목록에서 이 사이트(고용·산재 토탈서비스)용 인증서 비밀번호 항목 버튼을 클릭. 다른 사이트 항목(예: 홈택스 인증서 로그인)은 고르지 않음
+
+- **탭을 앞으로 가져온 뒤 진행:** 백그라운드 탭에서는 칸을 클릭해도 자동완성 제안이 뜨지 않음(국민연금 EDI에서 확인). 칸 클릭 전에 `await page.bringToFront()`
 
 ```js
-const acct = (await passwordManager.listAccounts()).find(a => a.available && a.isInitialized);
-const items = await passwordManager.listItems(acct.pwmAccountId, { url: 'https://total.comwel.or.kr' });
-console.log(items.map(i => [i.itemId, i.title])); // 인증서 비밀번호 항목 선택
-await passwordManager.fillItemField(page, acct.pwmAccountId, '<itemId>', { field: 'password', ref: '<인증서 암호 칸 ref>' });
+await page.locator('<최신 스냅샷의 인증서 암호 칸 ref>').click();
+const s = await snapshot(page, { interactive: true });
+console.log(s.diff);
+// iframe [origin="Aside Vault"] > dialog "Aside 인라인 제안" 안에서 토탈서비스 인증서 항목 버튼 ref를 찾아 클릭
+await page.locator('<토탈서비스 인증서 항목 제안 버튼 ref>').click();
+const s2 = await snapshot(page, { interactive: true });
+console.log(s2.diff); // 제안창만 사라지고 인증서 선택창(확인 버튼)은 남아 있어야 함
 ```
 
-- 비밀번호 관리자는 항목의 웹사이트 주소에 `https://total.comwel.or.kr`이 저장된 경우에만 채움. 주소가 없거나 다른 사이트 주소만 있으면 "cannot fill … on this website" 오류. 사용자에게 항목 주소 추가 요청
-- 저장 항목 없음: 채팅으로 비밀번호를 묻지 않음. `handOff(page, { reason })`로 탭을 넘기고 턴 종료. 사용자가 응답할 수 없는 실행(예약 작업 등)이면 중단하고 사유 보고
-- 자동완성 제안이 떠도 `Escape` 금지. 제안은 그대로 두고 `확인` 클릭
+- 제안 클릭 후 인증서 선택창이 남아 있으면 바로 5단계. 닫혔으면 2단계부터 다시
+- 제안 목록이 안 뜨면 칸을 한 번 더 클릭. 그래도 없거나 토탈서비스 항목이 목록에 없으면 `fillItemField`로 우회하지 말고, 항목에 `https://total.comwel.or.kr` 추가를 요청하거나 `handOff(page, { reason })`로 넘기고 턴 종료. 사용자가 응답할 수 없는 실행(예약 작업 등)이면 중단하고 사유 보고
+- 제안 목록에는 현재 사이트 주소가 저장된 항목만 뜸. 항목 제목이 `New Login`처럼 사이트명이 없을 수 있으므로, 목록에 다른 사이트 항목(예: 홈택스 인증서 로그인)이 섞여 있으면 고르지 않고 이 사이트 주소가 저장된 항목을 고름
+- 자동완성 제안을 닫으려고 `Escape` 누르기 금지(인증서 선택창까지 닫힐 수 있음)
+- 비밀번호는 채팅으로 묻지 않음
 
 ## 5. 확인 클릭과 성공 확인
 
